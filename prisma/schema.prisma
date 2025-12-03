@@ -1,0 +1,413 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// USER & AUTHENTICATION
+// ============================================
+
+enum UserRole {
+  ADMIN
+  SALES_MANAGER
+  SALES_REP
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String
+  password      String
+  role          UserRole  @default(SALES_REP)
+  teamPlanId    String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  teamPlan      TeamPlan?           @relation(fields: [teamPlanId], references: [id])
+  brandAccess   UserBrandAccess[]
+  accounts      UserAccount[]
+  presentations Presentation[]
+  purchaseOrders PurchaseOrder[]
+
+  @@index([email])
+  @@index([teamPlanId])
+}
+
+model TeamPlan {
+  id          String   @id @default(cuid())
+  name        String
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  members     User[]
+
+  @@index([isActive])
+}
+
+// ============================================
+// BRANDS & PRODUCTS
+// ============================================
+
+model Brand {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  isActive    Boolean  @default(true)
+  logoUrl     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  collections Collection[]
+  userAccess  UserBrandAccess[]
+
+  @@index([isActive])
+  @@index([name])
+}
+
+model UserBrandAccess {
+  id        String   @id @default(cuid())
+  userId    String
+  brandId   String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brand     Brand    @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, brandId])
+  @@index([userId])
+  @@index([brandId])
+}
+
+model Collection {
+  id            String   @id @default(cuid())
+  brandId       String
+  name          String
+  sku           String   @unique
+  heroImageUrl  String?
+  description   String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  brand         Brand    @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  products      Product[]
+  floorSlots    FloorSlot[]
+  presentationSlides PresentationSlide[]
+
+  @@index([brandId])
+  @@index([sku])
+  @@index([isActive])
+}
+
+model Product {
+  id            String   @id @default(cuid())
+  collectionId  String
+  name          String
+  sku           String   @unique
+  imageUrl      String?
+  width         Float?
+  depth         Float?
+  height        Float?
+  cost          Float
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  collection    Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  associations  ProductAssociation[] @relation("ProductAssociations")
+  associatedFrom ProductAssociation[] @relation("AssociatedProducts")
+  slotProducts  SlotProduct[]
+  slideProducts PresentationSlideProduct[]
+  orderItems    PurchaseOrderItem[]
+
+  @@index([collectionId])
+  @@index([sku])
+  @@index([isActive])
+}
+
+// Product Associations (Upsells/Cross-sells)
+model ProductAssociation {
+  id              String   @id @default(cuid())
+  productId       String
+  associatedProductId String
+  createdAt       DateTime @default(now())
+
+  // Relations
+  product         Product  @relation("ProductAssociations", fields: [productId], references: [id], onDelete: Cascade)
+  associatedProduct Product @relation("AssociatedProducts", fields: [associatedProductId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, associatedProductId])
+  @@index([productId])
+  @@index([associatedProductId])
+}
+
+// ============================================
+// ACCOUNTS & STORES
+// ============================================
+
+model Account {
+  id            String   @id @default(cuid())
+  name          String
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  stores        Store[]
+  userAccess    UserAccount[]
+  purchaseOrders PurchaseOrder[]
+
+  @@index([name])
+}
+
+model UserAccount {
+  id        String   @id @default(cuid())
+  userId    String
+  accountId String
+  createdAt DateTime @default(now())
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, accountId])
+  @@index([userId])
+  @@index([accountId])
+}
+
+model Store {
+  id              String   @id @default(cuid())
+  accountId       String
+  name            String
+  address         String?
+  city            String?
+  state           String?
+  zip             String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  account         Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  floorSlots      FloorSlot[]
+  purchaseOrders  PurchaseOrder[]
+
+  @@index([accountId])
+  @@index([name])
+}
+
+// ============================================
+// FLOOR TRACKING
+// ============================================
+
+enum SlotType {
+  COLLECTION
+  CUSTOM
+}
+
+model FloorSlot {
+  id              String   @id @default(cuid())
+  storeId         String
+  name            String
+  slotType        SlotType @default(COLLECTION)
+  collectionId    String?
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  store           Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  collection      Collection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  products        SlotProduct[]
+  history         FloorSlotHistory[]
+
+  @@index([storeId])
+  @@index([collectionId])
+}
+
+model SlotProduct {
+  id              String   @id @default(cuid())
+  slotId          String
+  productId       String
+  retailPrice     Float?
+  margin          Float?
+  isMainPiece     Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  slot            FloorSlot @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  product         Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  velocityData    VelocityData[]
+
+  @@unique([slotId, productId])
+  @@index([slotId])
+  @@index([productId])
+}
+
+model VelocityData {
+  id              String   @id @default(cuid())
+  slotProductId   String
+  periodDays      Int      // 30, 90, or 365
+  unitsSold       Int
+  recordDate      DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  // Relations
+  slotProduct     SlotProduct @relation(fields: [slotProductId], references: [id], onDelete: Cascade)
+
+  @@index([slotProductId])
+  @@index([periodDays])
+  @@index([recordDate])
+}
+
+model FloorSlotHistory {
+  id              String   @id @default(cuid())
+  slotId          String
+  action          String   // "created", "updated", "product_added", "product_removed"
+  description     String?
+  createdAt       DateTime @default(now())
+
+  // Relations
+  slot            FloorSlot @relation(fields: [slotId], references: [id], onDelete: Cascade)
+
+  @@index([slotId])
+  @@index([createdAt])
+}
+
+// ============================================
+// PRESENTATIONS
+// ============================================
+
+model Presentation {
+  id              String   @id @default(cuid())
+  userId          String
+  title           String
+  notes           String?
+  pdfUrl          String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slides          PresentationSlide[]
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model PresentationSlide {
+  id              String   @id @default(cuid())
+  presentationId  String
+  collectionId    String
+  slideOrder      Int
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  presentation    Presentation @relation(fields: [presentationId], references: [id], onDelete: Cascade)
+  collection      Collection   @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  products        PresentationSlideProduct[]
+
+  @@unique([presentationId, slideOrder])
+  @@index([presentationId])
+  @@index([collectionId])
+}
+
+model PresentationSlideProduct {
+  id              String   @id @default(cuid())
+  slideId         String
+  productId       String
+  gridPosition    Int      // 0-7 for 2x4 grid
+  createdAt       DateTime @default(now())
+
+  // Relations
+  slide           PresentationSlide @relation(fields: [slideId], references: [id], onDelete: Cascade)
+  product         Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([slideId, gridPosition])
+  @@index([slideId])
+  @@index([productId])
+}
+
+// ============================================
+// PURCHASE ORDERS
+// ============================================
+
+enum OrderStatus {
+  DRAFT
+  SUBMITTED
+  CONFIRMED
+  CANCELLED
+}
+
+model PurchaseOrder {
+  id              String      @id @default(cuid())
+  userId          String
+  accountId       String
+  storeId         String
+  orderNumber     String?     @unique
+  status          OrderStatus @default(DRAFT)
+  notes           String?
+  totalAmount     Float?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  // Relations
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account         Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  store           Store       @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  items           PurchaseOrderItem[]
+  additionalStores PurchaseOrderAdditionalStore[]
+
+  @@index([userId])
+  @@index([accountId])
+  @@index([storeId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model PurchaseOrderItem {
+  id              String   @id @default(cuid())
+  orderId         String
+  productId       String
+  quantity        Int
+  unitPrice       Float
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  order           PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product         Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model PurchaseOrderAdditionalStore {
+  id              String   @id @default(cuid())
+  orderId         String
+  storeId         String
+  createdAt       DateTime @default(now())
+
+  // Relations
+  order           PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  store           Store         @relation(fields: [storeId], references: [id])
+
+  @@unique([orderId, storeId])
+  @@index([orderId])
+  @@index([storeId])
+}
